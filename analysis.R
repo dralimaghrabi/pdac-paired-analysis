@@ -40,3 +40,22 @@ sig_v <- subset(deg_v_gene, adj.P.Val < 0.05 & abs(logFC) > 1)
 m <- merge(sig[,c("SYMBOL","logFC")], sig_v[,c("SYMBOL","logFC")], by="SYMBOL", suffixes=c("_disc","_val"))
 mean(sign(m$logFC_disc) == sign(m$logFC_val))
 cor(m$logFC_disc, m$logFC_val)
+
+# Exploratory survival analysis (GSE28735)
+library(survival)
+tumor_idx <- which(tissue_v == "Tumor")
+surv_df <- data.frame(time = as.numeric(pd_v$survival_month.ch1[tumor_idx]), status = as.numeric(pd_v$cancer_death.ch1[tumor_idx]))
+surv_df <- surv_df[complete.cases(surv_df), ]
+top_genes <- head(sig$SYMBOL, 10)
+tumor_expr <- expr_v[, tumor_idx]
+rownames(tumor_expr) <- deg_v_gene$SYMBOL[match(rownames(tumor_expr), rownames(deg_v_gene))]
+keep_s <- complete.cases(as.numeric(pd_v$survival_month.ch1[tumor_idx]), as.numeric(pd_v$cancer_death.ch1[tumor_idx]))
+res <- data.frame()
+for (g in top_genes) {
+  if (!g %in% rownames(tumor_expr)) next
+  v <- as.numeric(tumor_expr[g, keep_s])
+  grp <- ifelse(v > median(v), "High", "Low")
+  fit <- survdiff(Surv(surv_df$time, surv_df$status) ~ grp)
+  res <- rbind(res, data.frame(gene = g, p = 1 - pchisq(fit$chisq, 1)))
+}
+res$p_adj <- p.adjust(res$p, method = "BH")
